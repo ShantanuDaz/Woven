@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../engine/Palette';
+import { createSkyDome } from '../engine/SceneManager';
 import { buildArticulatedHuman, type ArticulatedHumanParts } from '../entities/HumanRig';
 import type { ActController } from './shared';
 
@@ -22,53 +23,36 @@ interface FloatingSlabRuntime {
 }
 
 export function createAct2Terraforming(): ActController {
-  const group = new THREE.Group();
-  const earthFog = new THREE.FogExp2(PALETTE.FOG_MIST, 0.011);
-  const earthBg = new THREE.Color(PALETTE.FOG_MIST);
+  // Isolated scene for 3 independent split-screen Earth camera feeds
+  const feedScene = new THREE.Scene();
+  feedScene.background = new THREE.Color(PALETTE.FOG_MIST);
+  feedScene.fog = new THREE.FogExp2(PALETTE.FOG_MIST, 0.011);
+  feedScene.add(createSkyDome());
 
-  // Continuous Earth Ground & Winding Aether River (ZERO outer space!)
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: PALETTE.GRASS_SHADED,
-    roughness: 0.85,
-  });
-  const terrainFloor = new THREE.Mesh(new RoundedBoxGeometry(64, 1.2, 44, 2, 0.06), groundMat);
-  terrainFloor.position.set(0, -0.65, -4);
-  terrainFloor.receiveShadow = true;
-  group.add(terrainFloor);
+  feedScene.add(new THREE.HemisphereLight(PALETTE.HEMI_SKY, PALETTE.HEMI_GROUND, 0.85));
+  const sun = new THREE.DirectionalLight(PALETTE.SUN_LIGHT, 2.1);
+  sun.position.set(20, 26, 14);
+  feedScene.add(sun);
+  const rim = new THREE.DirectionalLight(PALETTE.RIM_LIGHT, 0.65);
+  rim.position.set(-16, 12, -16);
+  feedScene.add(rim);
 
-  // Winding Aether River across center valley
+  const group = new THREE.Group(); // Unused placeholder for parent scene
+
+  // Materials
+  const groundMat = new THREE.MeshStandardMaterial({ color: PALETTE.GRASS_SHADED, roughness: 0.85 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_SUNLIT, roughness: 0.78 });
+  const midStoneMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_MID, roughness: 0.78 });
+  const slateMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_SLATE, roughness: 0.82 });
+  const terraMat = new THREE.MeshStandardMaterial({ color: PALETTE.TERRACOTTA, roughness: 0.78 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: PALETTE.WOOD_WARM, roughness: 0.78 });
+  const mossMat = new THREE.MeshStandardMaterial({ color: PALETTE.GRASS_BASE, roughness: 0.78 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: PALETTE.GRASS_TIPS, roughness: 0.78 });
   const waterMat = new THREE.MeshStandardMaterial({
     color: PALETTE.AETHER_WATER,
     roughness: 0.15,
     metalness: 0.1,
   });
-  const river = new THREE.Mesh(new RoundedBoxGeometry(3.2, 0.14, 34, 2, 0.04), waterMat);
-  river.position.set(0, -0.02, -3);
-  river.receiveShadow = true;
-  group.add(river);
-
-  // Distant Misty Mountain Silhouettes framing Earth's horizon
-  const mtnMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_SLATE, roughness: 0.9 });
-  for (const [mx, mz, mr, mh] of [
-    [-22, -18, 6.5, 9],
-    [-11, -20, 7.5, 11],
-    [2, -21, 8.0, 12],
-    [14, -19, 7.0, 10],
-    [24, -17, 6.0, 8.5],
-  ]) {
-    const mtn = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mtnMat);
-    mtn.position.set(mx, mh * 0.42 - 0.5, mz);
-    group.add(mtn);
-  }
-
-  // Materials
-  const stoneMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_SUNLIT, roughness: 0.78 });
-  const midStoneMat = new THREE.MeshStandardMaterial({ color: PALETTE.STONE_MID, roughness: 0.78 });
-  const terraMat = new THREE.MeshStandardMaterial({ color: PALETTE.TERRACOTTA, roughness: 0.78 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: PALETTE.WOOD_WARM, roughness: 0.78 });
-  const mossMat = new THREE.MeshStandardMaterial({ color: PALETTE.GRASS_BASE, roughness: 0.78 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: PALETTE.GRASS_TIPS, roughness: 0.78 });
-
   const lampMat = new THREE.MeshStandardMaterial({
     color: PALETTE.HERO2_CORE,
     emissive: PALETTE.HERO2_ACCENT,
@@ -92,218 +76,231 @@ export function createAct2Terraforming(): ActController {
     emissive: PALETTE.HERO2_ACCENT,
     emissiveIntensity: 1.5,
   });
-
-  // === REGION 1 (LEFT, x = -6.5): CITY SQUARE (EUROPE) ===
-  const cityGroup = new THREE.Group();
-  cityGroup.position.set(-6.8, 0, 0);
-  const cityPlaza = new THREE.Mesh(new RoundedBoxGeometry(6.8, 0.35, 6.8, 2, 0.06), stoneMat);
-  cityPlaza.position.y = 0.1;
-  cityPlaza.receiveShadow = true;
-  cityGroup.add(cityPlaza);
-
-  for (const [bx, bz, bh] of [
-    [-2.1, -2.0, 2.4],
-    [1.8, -2.2, 2.9],
-  ]) {
-    const bldg = new THREE.Mesh(new RoundedBoxGeometry(1.7, bh, 1.7, 2, 0.06), midStoneMat);
-    bldg.position.set(bx, bh * 0.5 + 0.25, bz);
-    bldg.castShadow = true;
-    const roof = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.3, 1.9, 2, 0.06), terraMat);
-    roof.position.set(bx, bh + 0.35, bz);
-    roof.castShadow = true;
-    cityGroup.add(bldg, roof);
-  }
-  // Streetlamps (dim when power is rerouted!)
-  for (const [lx, lz] of [
-    [-0.5, -1.2],
-    [1.9, 1.2],
-  ]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.3, 6), midStoneMat);
-    post.position.set(lx, 0.85, lz);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), lampMat);
-    bulb.position.set(lx, 1.55, lz);
-    cityGroup.add(post, bulb);
-  }
-  group.add(cityGroup);
-
-  // === REGION 2 (CENTER, x = 0): PAGODA & CURVED BRIDGE (ASIA) ===
-  const asiaGroup = new THREE.Group();
-  const bridge = new THREE.Mesh(new RoundedBoxGeometry(4.4, 0.28, 1.9, 2, 0.06), midStoneMat);
-  bridge.position.set(0, 0.28, 0.6);
-  bridge.castShadow = bridge.receiveShadow = true;
-  asiaGroup.add(bridge);
-
-  const pagodaBase = new THREE.Mesh(new RoundedBoxGeometry(3.4, 0.45, 3.4, 2, 0.06), stoneMat);
-  pagodaBase.position.set(0, 0.2, -2.8);
-  const pagodaBody = new THREE.Mesh(new RoundedBoxGeometry(1.8, 1.6, 1.8, 2, 0.06), woodMat);
-  pagodaBody.position.set(0, 1.2, -2.8);
-  pagodaBody.castShadow = true;
-  const pagodaRoof1 = new THREE.Mesh(new THREE.ConeGeometry(1.8, 0.65, 4), terraMat);
-  pagodaRoof1.rotation.y = Math.PI / 4;
-  pagodaRoof1.position.set(0, 2.2, -2.8);
-  const pagodaRoof2 = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.55, 4), terraMat);
-  pagodaRoof2.rotation.y = Math.PI / 4;
-  pagodaRoof2.position.set(0, 2.85, -2.8);
-  asiaGroup.add(pagodaBase, pagodaBody, pagodaRoof1, pagodaRoof2);
-  group.add(asiaGroup);
-
-  // === REGION 3 (RIGHT, x = +6.8): FOREST VALLEY & CLIFFS (AMERICAS) ===
-  const valleyGroup = new THREE.Group();
-  valleyGroup.position.set(6.8, 0, 0);
-  const cliff = new THREE.Mesh(new RoundedBoxGeometry(6.6, 0.45, 6.6, 2, 0.06), terraMat);
-  cliff.position.y = 0.15;
-  cliff.receiveShadow = true;
-  const pineTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 1.6, 8), woodMat);
-  pineTrunk.position.set(1.8, 1.1, -1.8);
-  const pineCone1 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.5, 7), mossMat);
-  pineCone1.position.set(1.8, 2.1, -1.8);
-  const pineCone2 = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.2, 7), leafMat);
-  pineCone2.position.set(1.8, 2.9, -1.8);
-  pineCone1.castShadow = pineCone2.castShadow = true;
-  valleyGroup.add(cliff, pineTrunk, pineCone1, pineCone2);
-  group.add(valleyGroup);
-
-  // === ARTICULATED CITIZENS (Walk naturally, then recline into rising Stasis Pods) ===
-  const citizens: CitizenRuntime[] = [];
-  const citizenCoords: Array<[number, number, number, number]> = [
-    [-7.8, 1.1, 1, 0],
-    [-6.2, 0.4, -1, 1.1],
-    [-5.2, 1.6, 1, 2.2],
-    [-0.9, 0.65, 1, 0.7],
-    [0.9, 0.55, -1, 1.8],
-    [5.8, 0.9, 1, 0.4],
-    [7.5, 1.3, -1, 2.5],
-  ];
-  for (const [cx, cz, dir, phase] of citizenCoords) {
-    const human = buildArticulatedHuman({
-      cloakColor: PALETTE.HERO2_ACCENT,
-      tunicColor: PALETTE.STONE_SUNLIT,
-      withCloak: false,
-    });
-    human.root.position.set(cx, 0.28, cz);
-    human.root.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    group.add(human.root);
-
-    const podGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.65, 12), glassMat);
-    podGlass.position.set(cx, 0.3, cz);
-    podGlass.scale.y = 0.01;
-    podGlass.visible = false;
-    group.add(podGlass);
-
-    const podRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 8, 16), podRingMat);
-    podRing.rotation.x = Math.PI / 2;
-    podRing.position.set(cx, 0.34, cz);
-    podRing.visible = false;
-    group.add(podRing);
-
-    citizens.push({
-      human,
-      podGlass,
-      podRing,
-      baseX: cx,
-      baseZ: cz,
-      walkDir: dir,
-      phase,
-    });
-  }
-
-  // === TERRAFORMING ELEMENTS: BLOOMING TREES + FLOATING RUIN SLABS ===
-  const bloomGroup = new THREE.Group();
-  const bloomTrees: THREE.Mesh[] = [];
-  for (const [tx, tz] of [
-    [-8.0, -0.5],
-    [-5.0, -1.6],
-    [-2.0, -1.6],
-    [2.0, -1.6],
-    [5.2, -1.8],
-    [8.2, 0.2],
-  ]) {
-    const tree = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 1), leafMat);
-    tree.position.set(tx, 0.85, tz);
-    tree.scale.setScalar(0.01);
-    tree.castShadow = true;
-    bloomGroup.add(tree);
-    bloomTrees.push(tree);
-  }
-  group.add(bloomGroup);
-
-  const floatingSlabs: FloatingSlabRuntime[] = [];
-  for (const [sx, sy, sz, lift, idx] of [
-    [-7.6, 0.4, -3.6, 2.2, 0],
-    [0, 0.5, -5.2, 2.8, 1],
-    [7.4, 0.4, -3.6, 2.4, 2],
-  ]) {
-    const sg = new THREE.Group();
-    const slab = new THREE.Mesh(new RoundedBoxGeometry(2.8, 0.85, 2.8, 2, 0.06), stoneMat);
-    slab.castShadow = slab.receiveShadow = true;
-    const moss = new THREE.Mesh(new RoundedBoxGeometry(2.92, 0.16, 2.92, 2, 0.06), mossMat);
-    moss.position.y = 0.42;
-    const rootSpike = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.3, 5), rootMat);
-    rootSpike.rotation.x = Math.PI;
-    rootSpike.position.y = -0.95;
-    sg.add(slab, moss, rootSpike);
-    sg.position.set(sx, sy, sz);
-    group.add(sg);
-    floatingSlabs.push({ group: sg, baseY: sy, targetLift: lift, phase: idx * 1.4 });
-  }
-
-  // Towering Cyan Aurora Sleep Pulse Wave sweeping horizon-to-horizon
   const pulseMat = new THREE.MeshBasicMaterial({
     color: PALETTE.HERO1_CORE,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
   });
-  const auroraWave = new THREE.Mesh(new THREE.PlaneGeometry(42, 10), pulseMat);
-  auroraWave.position.set(0, 3.5, -14);
-  group.add(auroraWave);
+
+  const citizens: CitizenRuntime[] = [];
+  const bloomTrees: THREE.Mesh[] = [];
+  const floatingSlabs: FloatingSlabRuntime[] = [];
+  const auroraWaves: THREE.Mesh[] = [];
+
+  const addCitizen = (parentX: number, lx: number, lz: number, dir: number, phase: number) => {
+    const wx = parentX + lx;
+    const human = buildArticulatedHuman({
+      cloakColor: PALETTE.HERO2_ACCENT,
+      tunicColor: PALETTE.STONE_SUNLIT,
+      withCloak: false,
+    });
+    human.root.position.set(wx, 0.2, lz);
+    human.root.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    feedScene.add(human.root);
+
+    const podGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.65, 12), glassMat);
+    podGlass.position.set(wx, 0.22, lz);
+    podGlass.scale.y = 0.01;
+    podGlass.visible = false;
+    feedScene.add(podGlass);
+
+    const podRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 8, 16), podRingMat);
+    podRing.rotation.x = Math.PI / 2;
+    podRing.position.set(wx, 0.26, lz);
+    podRing.visible = false;
+    feedScene.add(podRing);
+
+    citizens.push({ human, podGlass, podRing, baseX: wx, baseZ: lz, walkDir: dir, phase });
+  };
+
+  const addZoneBase = (ox: number, floorColor: number) => {
+    const floor = new THREE.Mesh(
+      new RoundedBoxGeometry(42, 1.2, 42, 2, 0.06),
+      new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.85 })
+    );
+    floor.position.set(ox, -0.65, -2);
+    feedScene.add(floor);
+
+    // Distant mountain silhouettes
+    for (const [mx, mz, mr, mh] of [
+      [-12, -16, 5.5, 8],
+      [0, -18, 7.0, 10],
+      [13, -15, 6.0, 8.5],
+    ]) {
+      const mtn = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), slateMat);
+      mtn.position.set(ox + mx, mh * 0.4 - 0.5, mz);
+      feedScene.add(mtn);
+    }
+
+    const wave = new THREE.Mesh(new THREE.PlaneGeometry(30, 9), pulseMat);
+    wave.position.set(ox, 3.2, -12);
+    feedScene.add(wave);
+    auroraWaves.push(wave);
+  };
+
+  const addFloatingSlab = (ox: number, lx: number, lz: number, lift: number, idx: number) => {
+    const sg = new THREE.Group();
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(2.8, 0.85, 2.8, 2, 0.06), stoneMat);
+    const moss = new THREE.Mesh(new RoundedBoxGeometry(2.92, 0.16, 2.92, 2, 0.06), mossMat);
+    moss.position.y = 0.42;
+    const rootSpike = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.3, 5), rootMat);
+    rootSpike.rotation.x = Math.PI;
+    rootSpike.position.y = -0.95;
+    sg.add(slab, moss, rootSpike);
+    sg.position.set(ox + lx, 0.35, lz);
+    feedScene.add(sg);
+    floatingSlabs.push({ group: sg, baseY: 0.35, targetLift: lift, phase: idx * 1.3 });
+  };
+
+  const addBloomTree = (ox: number, lx: number, lz: number) => {
+    const tree = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 1), leafMat);
+    tree.position.set(ox + lx, 0.85, lz);
+    tree.scale.setScalar(0.01);
+    feedScene.add(tree);
+    bloomTrees.push(tree);
+  };
+
+  // === FEED 1 (ox = -120): EUROPE — CITY SQUARE ===
+  const ox1 = -120;
+  addZoneBase(ox1, PALETTE.GRASS_SHADED);
+  const plaza1 = new THREE.Mesh(new RoundedBoxGeometry(9.5, 0.35, 9.5, 2, 0.06), stoneMat);
+  plaza1.position.set(ox1, 0.05, 0);
+  feedScene.add(plaza1);
+  for (const [bx, bz, bh] of [
+    [-2.8, -2.6, 2.8],
+    [2.6, -2.8, 3.2],
+    [-3.2, 1.8, 2.1],
+  ]) {
+    const bldg = new THREE.Mesh(new RoundedBoxGeometry(1.9, bh, 1.9, 2, 0.06), midStoneMat);
+    bldg.position.set(ox1 + bx, bh * 0.5 + 0.2, bz);
+    const roof = new THREE.Mesh(new RoundedBoxGeometry(2.1, 0.32, 2.1, 2, 0.06), terraMat);
+    roof.position.set(ox1 + bx, bh + 0.32, bz);
+    feedScene.add(bldg, roof);
+  }
+  for (const [lx, lz] of [
+    [-0.8, -1.2],
+    [1.6, 1.4],
+  ]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.35, 6), midStoneMat);
+    post.position.set(ox1 + lx, 0.85, lz);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), lampMat);
+    bulb.position.set(ox1 + lx, 1.6, lz);
+    feedScene.add(post, bulb);
+  }
+  addCitizen(ox1, -1.4, 1.4, 1, 0);
+  addCitizen(ox1, 0.6, 0.2, -1, 1.1);
+  addCitizen(ox1, 2.1, 2.1, 1, 2.0);
+  addFloatingSlab(ox1, -1.2, -4.4, 2.4, 0);
+  addBloomTree(ox1, -2.2, 0.2);
+  addBloomTree(ox1, 2.5, -0.6);
+
+  // === FEED 2 (ox = 0): ASIA — PAGODA & AETHER RIVER ===
+  const ox2 = 0;
+  addZoneBase(ox2, PALETTE.GRASS_BASE);
+  const river = new THREE.Mesh(new RoundedBoxGeometry(3.6, 0.16, 36, 2, 0.04), waterMat);
+  river.position.set(ox2, 0.02, -2);
+  const bridge = new THREE.Mesh(new RoundedBoxGeometry(5.2, 0.28, 2.0, 2, 0.06), midStoneMat);
+  bridge.position.set(ox2, 0.24, 1.0);
+  const pagodaBase = new THREE.Mesh(new RoundedBoxGeometry(3.8, 0.45, 3.8, 2, 0.06), stoneMat);
+  pagodaBase.position.set(ox2, 0.2, -3.2);
+  const pagodaBody = new THREE.Mesh(new RoundedBoxGeometry(1.9, 1.8, 1.9, 2, 0.06), woodMat);
+  pagodaBody.position.set(ox2, 1.25, -3.2);
+  const pRoof1 = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.65, 4), terraMat);
+  pRoof1.rotation.y = Math.PI / 4;
+  pRoof1.position.set(ox2, 2.35, -3.2);
+  const pRoof2 = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.55, 4), terraMat);
+  pRoof2.rotation.y = Math.PI / 4;
+  pRoof2.position.set(ox2, 3.05, -3.2);
+  feedScene.add(river, bridge, pagodaBase, pagodaBody, pRoof1, pRoof2);
+  addCitizen(ox2, -1.2, 1.0, 1, 0.6);
+  addCitizen(ox2, 1.4, 1.2, -1, 1.7);
+  addFloatingSlab(ox2, 3.2, -4.6, 2.7, 1);
+  addBloomTree(ox2, -3.2, -1.2);
+  addBloomTree(ox2, 3.4, -0.8);
+
+  // === FEED 3 (ox = +120): AMERICAS — REDWOOD CANYON ===
+  const ox3 = 120;
+  addZoneBase(ox3, PALETTE.WOOD_WARM);
+  const canyonTerrace = new THREE.Mesh(new RoundedBoxGeometry(9.0, 0.45, 9.0, 2, 0.06), terraMat);
+  canyonTerrace.position.set(ox3, 0.1, 0);
+  feedScene.add(canyonTerrace);
+  for (const [px, pz, s] of [
+    [-2.8, -2.4, 1.2],
+    [2.6, -2.6, 1.35],
+    [3.0, 1.2, 1.0],
+  ]) {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.25 * s, 1.6 * s, 8), woodMat);
+    trunk.position.set(ox3 + px, 0.9 * s, pz);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.0 * s, 1.5 * s, 7), mossMat);
+    c1.position.set(ox3 + px, 1.9 * s, pz);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.72 * s, 1.2 * s, 7), leafMat);
+    c2.position.set(ox3 + px, 2.7 * s, pz);
+    feedScene.add(trunk, c1, c2);
+  }
+  addCitizen(ox3, -1.2, 1.3, 1, 0.4);
+  addCitizen(ox3, 1.3, 1.6, -1, 2.3);
+  addFloatingSlab(ox3, 0, -4.6, 2.6, 2);
+  addBloomTree(ox3, -2.5, 0.4);
+  addBloomTree(ox3, 1.8, -0.8);
+
+  // 3 Independent Cameras (one per feed)
+  const cam1 = new THREE.PerspectiveCamera(38, 1, 0.4, 120);
+  const cam2 = new THREE.PerspectiveCamera(38, 1, 0.4, 120);
+  const cam3 = new THREE.PerspectiveCamera(38, 1, 0.4, 120);
+  const cams = [
+    { cam: cam1, ox: ox1 },
+    { cam: cam2, ox: ox2 },
+    { cam: cam3, ox: ox3 },
+  ];
+
+  // Unused ground ref to satisfy unused import lint if needed
+  void groundMat;
 
   return {
     group,
-    update(actT, totalT, _dt, camera, scene, stars, skyDome) {
+    update(actT, totalT, _dt, _mainCamera, _mainScene, stars, skyDome) {
       stars.visible = false;
-      skyDome.visible = true;
-      scene.background = earthBg;
-      scene.fog = earthFog;
+      skyDome.visible = false;
 
-      // Shot 1 (0-2.2s): Low sweeping pan Left -> Center -> Right
-      // Shot 2 (2.2-4.2s): Pulse sweeps, lamps dim, citizens fall asleep
-      // Shot 3 (4.2-7.5s): Pull up to wide panoramic diorama as Earth terraforms
-      if (actT < 2.4) {
-        const p = actT / 2.4;
-        camera.position.set(-5.5 + p * 8.0, 3.4, 8.2);
-        camera.lookAt(-4.5 + p * 7.5, 0.9, -0.5);
-      } else if (actT < 4.4) {
-        const p = (actT - 2.4) / 2.0;
-        camera.position.set(2.5 - p * 2.5, 3.4 + p * 1.6, 8.2 + p * 3.2);
-        camera.lookAt(3.0 - p * 3.0, 0.9, -0.8);
-      } else {
-        const p = Math.min(1, (actT - 4.4) / 3.0);
-        const ease = p * p * (3 - 2 * p);
-        camera.position.set(Math.sin(actT * 0.14) * 1.5, 5.0 + ease * 3.8, 11.4 + ease * 4.2);
-        camera.lookAt(0, 0.8 + ease * 0.4, -1.2);
+      // Subtle earth-shattering camera shake during lift (4.0 - 5.2s)
+      const shakeAmp = actT >= 4.0 && actT <= 5.2 ? Math.sin(actT * 45) * 0.14 : 0;
+
+      // Animate each of the 3 cameras smoothly over its own region
+      const pull = Math.min(1, Math.max(0, (actT - 3.8) / 2.8));
+      const pullEase = pull * pull * (3 - 2 * pull);
+      for (let i = 0; i < cams.length; i++) {
+        const { cam, ox } = cams[i];
+        const pan = Math.sin(actT * 0.35 + i * 1.1) * 1.2;
+        cam.position.set(
+          ox + pan + shakeAmp,
+          4.0 + pullEase * 3.0 + shakeAmp * 0.6,
+          8.6 + pullEase * 3.4
+        );
+        cam.lookAt(ox, 0.8 + pullEase * 0.5, -0.8);
       }
 
-      // Power shutoff on city streetlamps when wave hits (2.2s+)
+      // Streetlamps dim out when Sleep Pulse hits (2.2s+)
       const powerRatio = Math.max(0.08, 1 - Math.max(0, (actT - 2.2) / 1.0));
       lampMat.emissiveIntensity = 1.7 * powerRatio;
 
-      // Aurora Sleep Wave sweep (2.0s -> 4.2s)
+      // Aurora Sleep Waves across all 3 feeds
       if (actT >= 1.8 && actT <= 4.4) {
         const wp = (actT - 1.8) / 2.6;
-        auroraWave.position.z = -14 + wp * 24;
+        for (const w of auroraWaves) {
+          w.position.z = -12 + wp * 20;
+        }
         pulseMat.opacity = Math.sin(wp * Math.PI) * 0.55;
       } else {
         pulseMat.opacity = 0;
       }
 
-      // Citizens walk (0-2.2s), then recline into rising Stasis Pods (2.2-4.2s)
+      // Citizens walk -> sleep inside rising Stasis Pods
       const sleepP = Math.min(1, Math.max(0, (actT - 2.2) / 1.8));
       const walking = actT < 2.2;
       for (const c of citizens) {
         if (walking) {
-          const walkOffset = Math.sin(actT * 1.6 + c.phase) * 0.65 * c.walkDir;
-          c.human.root.position.x = c.baseX + walkOffset;
+          c.human.root.position.x = c.baseX + Math.sin(actT * 1.6 + c.phase) * 0.65 * c.walkDir;
           const swing = Math.sin(actT * 7 + c.phase) * 0.55;
           c.human.legL.rotation.x = swing;
           c.human.legR.rotation.x = -swing;
@@ -320,17 +317,16 @@ export function createAct2Terraforming(): ActController {
           c.human.armR.rotation.x *= 0.88;
           c.human.headGroup.rotation.x = sleepP * 0.42;
           c.human.torsoGroup.rotation.x = sleepP * 0.14;
-
           c.podGlass.visible = true;
           c.podRing.visible = true;
           c.podGlass.position.x = c.human.root.position.x;
           c.podRing.position.x = c.human.root.position.x;
           c.podGlass.scale.y = 0.04 + sleepP * 0.96;
-          c.podGlass.position.y = 0.3 + sleepP * 0.82;
+          c.podGlass.position.y = 0.22 + sleepP * 0.82;
         }
       }
 
-      // Terraforming (4.0s+): Bloom trees & lift floating ruin slabs
+      // Terraforming lift & blooming trees
       const terraP = Math.min(1, Math.max(0, (actT - 4.0) / 2.8));
       const terraEase = terraP * terraP * (3 - 2 * terraP);
       for (const tree of bloomTrees) {
@@ -341,8 +337,28 @@ export function createAct2Terraforming(): ActController {
           fs.baseY + terraEase * fs.targetLift + Math.sin(totalT * 1.3 + fs.phase) * 0.14 * terraEase;
       }
     },
+    render(renderer, width, height) {
+      const panelW = Math.floor(width / 3);
+      renderer.setScissorTest(true);
+
+      for (let i = 0; i < 3; i++) {
+        const x = i * panelW;
+        const w = i === 2 ? width - x : panelW;
+        const cam = cams[i].cam;
+        cam.aspect = w / Math.max(1, height);
+        cam.updateProjectionMatrix();
+
+        renderer.setViewport(x, 0, w, height);
+        renderer.setScissor(x, 0, w, height);
+        renderer.render(feedScene, cam);
+      }
+
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, width, height);
+      return true;
+    },
     dispose() {
-      // Shared textures handled by OpeningCinematicPage
+      // Scene geometries/materials cleaned up on unmount
     },
   };
 }

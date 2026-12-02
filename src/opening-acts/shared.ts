@@ -38,6 +38,7 @@ export interface ActController {
     stars: THREE.Points,
     skyDome: THREE.Mesh
   ): void;
+  render?(renderer: THREE.WebGLRenderer, width: number, height: number): boolean;
   dispose(): void;
 }
 

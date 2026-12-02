@@ -920,3 +920,102 @@ body,
   color: #cbd5e1;
   margin-bottom: 16px;
 }
+
+/* ===== Option A: Minimalist Cinema Subtitles ===== */
+.subtitle-act-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.subtitle-scrim {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  padding: 44px 28px 20px;
+  background: linear-gradient(
+    to top,
+    rgba(7, 17, 28, 0.88) 0%,
+    rgba(7, 17, 28, 0.5) 62%,
+    transparent 100%
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  pointer-events: none;
+}
+
+@media (max-width: 720px) {
+  .subtitle-scrim {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 36px 16px 16px;
+  }
+}
+
+.subtitle-content {
+  pointer-events: auto;
+  max-width: 680px;
+  cursor: pointer;
+}
+
+.subtitle-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #5ef2ff;
+  letter-spacing: 0.03em;
+  margin-bottom: 4px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+
+.subtitle-line {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #f1f5f9;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+  min-height: 44px;
+}
+
+.type-caret {
+  color: #38d9c0;
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+.subtitle-nav {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.split-feed-dividers {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.split-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    rgba(94, 242, 255, 0.25),
+    rgba(94, 242, 255, 0.75) 50%,
+    rgba(94, 242, 255, 0.25)
+  );
+  box-shadow: 0 0 12px rgba(94, 242, 255, 0.45);
+}
