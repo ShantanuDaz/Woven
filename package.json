@@ -10,8 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "idb": "^8.0.4",
+    "lucide-react": "^1.86.0",
+    "peerjs": "^1.5.5",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
@@ -20,6 +25,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "oxlint": "^1.94.0",
