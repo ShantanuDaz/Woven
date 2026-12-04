@@ -1,31 +1,30 @@
 import * as THREE from 'three';
-import { createAdditiveHalo, createBlobShadow } from '../engine/SceneManager';
-import { PALETTE } from '../engine/Palette';
-import { buildArticulatedHuman, type ArticulatedHumanParts } from './HumanRig';
+import { createBlobShadow } from '../core/Engine';
 import {
   resolveGroundSupport,
   resolveHorizontalPlatformCollisions,
   type PlatformRuntime,
-} from '../engine/Physics';
-import type { HeroInputState, Vec3 } from '../engine/types';
-import type { HeroProfile, HoodStyle } from '../store/journeyDb';
+} from '../core/Physics';
+import type { HeadStyle, HeroConfig, HeroInputState, Vec3 } from '../core/types';
+import type { HeroProfile } from '../state/journeyDb';
+import { CharacterFactory, type HeroRig } from './CharacterFactory';
+
+function mapHoodToHeadStyle(hood: HeroProfile['hoodStyle']): HeadStyle {
+  if (hood === 'crown') return 'BotanistHat';
+  if (hood === 'cowl') return 'Goggles';
+  return 'Hood';
+}
 
 export class Hero {
   public readonly group = new THREE.Group();
   public readonly visual = new THREE.Group();
   public readonly shadow: THREE.Mesh;
 
-  private rig!: ArticulatedHumanParts;
-  private cloakMat!: THREE.MeshStandardMaterial;
-  private tunicMat!: THREE.MeshStandardMaterial;
-  private crestMat!: THREE.MeshStandardMaterial;
-  private haloMesh!: THREE.Mesh;
-  private hoodPointed!: THREE.Mesh;
-  private hoodCrown!: THREE.Mesh;
-  private hoodCowl!: THREE.Mesh;
-  private scarfTailL!: THREE.Mesh;
-  private scarfTailR!: THREE.Mesh;
+  private rig!: HeroRig;
   private walkCycle = 0;
+  private stepDustTimer = 0;
+  public justLanded = false;
+  public justStepped = false;
 
   public readonly pos = { x: 0, y: 0, z: 0 };
   public readonly vel = { x: 0, y: 0, z: 0 };
@@ -48,90 +47,53 @@ export class Hero {
   private groundY = 0;
   private spawnPos: Vec3 = { x: 0, y: 0, z: 0 };
 
-  constructor() {
-    this.buildMesh();
+  constructor(config?: HeroConfig) {
+    const defaultCfg: HeroConfig = config ?? {
+      id: 'local-hero',
+      name: 'Lyra',
+      resonanceColor: '#2EE6D6',
+      cloakColor: '#E85D4A',
+      playerIndex: 0,
+      outfitType: 'Poncho',
+      headStyle: 'Hood',
+      weaponConduit: 'Staff',
+    };
+    this.buildRig(defaultCfg);
     this.group.add(this.visual);
-    this.shadow = createBlobShadow(0.55, 0.34);
+    this.shadow = createBlobShadow(0.55, 0.32);
   }
 
-  private buildMesh(): void {
-    // Articulated stylized human traveler (ART_BIBLE Section 1 & 3)
-    this.rig = buildArticulatedHuman({
-      cloakColor: PALETTE.HERO1_ACCENT,
-      tunicColor: PALETTE.STONE_SUNLIT,
-      withCloak: true,
-    });
-    this.cloakMat = this.rig.cloakMat;
-    this.tunicMat = this.rig.tunicMat;
+  private buildRig(config: HeroConfig): void {
+    if (this.rig) {
+      this.visual.remove(this.rig.root);
+    }
+    this.rig = CharacterFactory.createHero(config);
+    // Keep ground shadow managed by Hero for jump projection
+    this.rig.shadowDisc.visible = false;
     this.visual.add(this.rig.root);
+  }
 
-    this.crestMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.HERO1_CORE,
-      emissive: PALETTE.HERO1_ACCENT,
-      emissiveIntensity: 1.85,
-      roughness: 0.25,
-      metalness: 0.05,
-      flatShading: true,
+  public getChestCrystal(): THREE.Object3D {
+    return this.rig.chestCrystal;
+  }
+
+  public applyProfile(profile: HeroProfile, playerIndex = 0): void {
+    const legacyTeal = profile.cloakColor.toLowerCase() === '#3ecfb2';
+    const cloakColor = legacyTeal ? '#E85D4A' : profile.cloakColor;
+    const glowColor =
+      profile.glowColor.toLowerCase() === '#5ef2ff' ? '#2EE6D6' : profile.glowColor;
+
+    this.buildRig({
+      id: profile.id,
+      name: profile.name,
+      resonanceColor: glowColor || '#2EE6D6',
+      cloakColor: cloakColor || undefined,
+      playerIndex,
+      outfitType: 'Poncho',
+      headStyle: mapHoodToHeadStyle(profile.hoodStyle),
+      weaponConduit: 'Staff',
     });
-
-    // Scarf collar + flowing scarf tails attached to torso
-    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.14, 10), this.tunicMat);
-    scarf.position.set(0, 0.54, 0);
-    scarf.castShadow = true;
-    this.rig.torsoGroup.add(scarf);
-
-    this.scarfTailL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.42, 6), this.tunicMat);
-    this.scarfTailL.position.set(-0.12, 0.4, -0.22);
-    this.scarfTailL.rotation.x = -0.65;
-    this.rig.torsoGroup.add(this.scarfTailL);
-
-    this.scarfTailR = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.36, 6), this.tunicMat);
-    this.scarfTailR.position.set(0.1, 0.42, -0.2);
-    this.scarfTailR.rotation.x = -0.55;
-    this.rig.torsoGroup.add(this.scarfTailR);
-
-    // Headgear attached to headGroup
-    this.hoodPointed = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 8), this.cloakMat);
-    this.hoodPointed.position.set(0, 0.36, -0.05);
-    this.hoodPointed.rotation.x = -0.35;
-    this.hoodPointed.castShadow = true;
-    this.rig.headGroup.add(this.hoodPointed);
-
-    this.hoodCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.14, 8), this.crestMat);
-    this.hoodCrown.position.set(0, 0.42, 0);
-    this.hoodCrown.visible = false;
-    this.hoodCrown.castShadow = true;
-    this.rig.headGroup.add(this.hoodCrown);
-
-    this.hoodCowl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25, 1), this.cloakMat);
-    this.hoodCowl.position.set(0, 0.24, -0.05);
-    this.hoodCowl.visible = false;
-    this.hoodCowl.castShadow = true;
-    this.rig.headGroup.add(this.hoodCowl);
-
-    // Floating Resonance Crest behind shoulders
-    const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), this.crestMat);
-    crest.position.set(0, 0.46, -0.32);
-    this.rig.torsoGroup.add(crest);
-
-    this.haloMesh = createAdditiveHalo(PALETTE.HERO1_CORE, 0.24, 0.28);
-    this.haloMesh.position.copy(crest.position);
-    this.rig.torsoGroup.add(this.haloMesh);
-  }
-
-  public applyProfile(profile: HeroProfile): void {
-    this.cloakMat.color.set(profile.cloakColor);
-    this.tunicMat.color.set(profile.tunicColor);
-    this.crestMat.color.set(profile.glowColor);
-    this.crestMat.emissive.set(profile.glowColor);
-    (this.haloMesh.material as THREE.MeshBasicMaterial).color.set(profile.glowColor);
-    this.setHoodStyle(profile.hoodStyle);
-  }
-
-  private setHoodStyle(style: HoodStyle): void {
-    this.hoodPointed.visible = style === 'pointed';
-    this.hoodCrown.visible = style === 'crown';
-    this.hoodCowl.visible = style === 'cowl';
+    this.rig.tunicMat.color.set(profile.tunicColor || '#F5EFE6');
   }
 
   public spawnAt(pos: Vec3): void {
@@ -165,7 +127,6 @@ export class Hero {
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
 
-    // Input buffering for snappy platforming
     if (input.jumpPressed) {
       this.jumpBufferTimer = 0.14;
     } else if (this.jumpBufferTimer > 0) {
@@ -178,7 +139,6 @@ export class Hero {
       this.coyoteTimer -= dt;
     }
 
-    // Trigger dodge roll
     if (input.dodgePressed && this.dodgeCooldown <= 0 && this.dodgeTimer <= 0) {
       const len = Math.hypot(input.moveX, input.moveZ);
       if (len > 0.1) {
@@ -195,7 +155,6 @@ export class Hero {
       onDodge();
     }
 
-    // Horizontal velocity
     if (this.dodgeTimer > 0) {
       this.dodgeTimer -= dt;
       this.vel.x = this.dodgeDirX * dodgeSpeed;
@@ -210,7 +169,6 @@ export class Hero {
       this.vel.z += (nz * moveSpeed - this.vel.z) * blend;
     }
 
-    // Jump execution
     if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
       this.vel.y = jumpVel;
       this.grounded = false;
@@ -220,15 +178,11 @@ export class Hero {
       onJump();
     }
 
-    // Gravity
     this.vel.y += gravity * dt;
-
-    // Integrate X & Z then resolve walls
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
     resolveHorizontalPlatformCollisions(this.pos, this.radius, platforms);
 
-    // Integrate Y & resolve platform landing
     const prevY = this.pos.y;
     this.pos.y += this.vel.y * dt;
 
@@ -244,6 +198,7 @@ export class Hero {
     if (support && this.vel.y <= 0 && this.pos.y <= support.currentY) {
       if (!this.grounded && this.vel.y < -6) {
         this.squashY = 0.78;
+        this.justLanded = true;
       }
       this.pos.y = support.currentY;
       this.vel.y = 0;
@@ -251,7 +206,6 @@ export class Hero {
       this.groundY = support.currentY;
     } else {
       this.grounded = false;
-      // Find lowest shadow projection plane beneath hero
       const below = resolveGroundSupport(
         this.pos.x,
         this.pos.y + 0.1,
@@ -263,7 +217,6 @@ export class Hero {
       this.groundY = below ? below.currentY : this.pos.y - 6;
     }
 
-    // Respawn safety if fallen off floating islands
     if (this.pos.y < -12) {
       this.pos.x = this.spawnPos.x;
       this.pos.y = this.spawnPos.y + 1.5;
@@ -273,7 +226,6 @@ export class Hero {
       this.vel.z = 0;
     }
 
-    // Facing / Aiming
     if (input.hasPointerAim) {
       const dx = input.aimX - this.pos.x;
       const dz = input.aimZ - this.pos.z;
@@ -284,7 +236,6 @@ export class Hero {
       this.yaw = Math.atan2(this.vel.x, this.vel.z);
     }
 
-    // Mind Sever fire (2-frame squash-and-stretch pulse)
     if (input.firePressed && this.fireCooldown <= 0) {
       this.fireCooldown = 0.24;
       const dirX = Math.sin(this.yaw);
@@ -302,7 +253,6 @@ export class Hero {
     this.invulnTimer = 0.9;
     this.squashY = 1.25;
     if (this.hp === 0) {
-      // Non-lethal gentle respawn at last safe spot
       this.hp = this.maxHp;
       this.pos.x = this.spawnPos.x;
       this.pos.y = this.spawnPos.y + 1;
@@ -315,50 +265,60 @@ export class Hero {
     this.group.position.set(this.pos.x, this.pos.y, this.pos.z);
     this.group.rotation.y = this.yaw;
 
-    // Squash & stretch recovery
     this.squashY += (1 - this.squashY) * Math.min(1, 14 * dt);
     const invSquash = 1 / Math.sqrt(Math.max(0.5, this.squashY));
     this.visual.scale.set(invSquash, this.squashY, invSquash);
 
-    // Walk bobbing, limb swing & velocity lean (ART_BIBLE Section 4)
     const speedXZ = Math.hypot(this.vel.x, this.vel.z);
     if (this.grounded && speedXZ > 0.4) {
       this.walkCycle += dt * speedXZ * 2.2;
-      const swing = Math.sin(this.walkCycle) * 0.65;
-      this.rig.legL.rotation.x = swing;
-      this.rig.legR.rotation.x = -swing;
-      this.rig.armL.rotation.x = -swing * 0.7;
-      this.rig.armR.rotation.x = swing * 0.7;
-      this.visual.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.08;
-      this.scarfTailL.rotation.x = -0.65 - Math.min(0.5, speedXZ * 0.06) + Math.sin(this.walkCycle) * 0.16;
-      this.scarfTailR.rotation.x = -0.55 - Math.min(0.5, speedXZ * 0.06) - Math.sin(this.walkCycle) * 0.16;
+      this.stepDustTimer += dt;
+      if (this.stepDustTimer >= 0.24) {
+        this.stepDustTimer = 0;
+        this.justStepped = true;
+      }
+      const swing = Math.sin(this.walkCycle) * 0.68;
+      this.rig.leftLegPivot.rotation.x = swing;
+      this.rig.rightLegPivot.rotation.x = -swing;
+      this.rig.leftArmPivot.rotation.x = -swing * 0.65;
+      this.rig.rightArmPivot.rotation.x = swing * 0.65;
+      this.rig.bodyPivot.position.y = 0.44 + Math.abs(Math.sin(this.walkCycle)) * 0.065;
+
+      // 3-segment scarf trailing behind velocity
+      for (let i = 0; i < this.rig.scarfSegments.length; i++) {
+        const seg = this.rig.scarfSegments[i];
+        const wave = Math.sin(this.walkCycle - i * 0.65) * 0.05;
+        seg.position.x += (wave - seg.position.x) * Math.min(1, 12 * dt);
+        seg.position.y += (0.04 * i - seg.position.y) * Math.min(1, 10 * dt);
+      }
     } else {
       const relax = Math.min(1, 10 * dt);
-      this.rig.legL.rotation.x *= 1 - relax;
-      this.rig.legR.rotation.x *= 1 - relax;
-      this.rig.armL.rotation.x *= 1 - relax;
-      this.rig.armR.rotation.x *= 1 - relax;
-      this.visual.position.y *= 0.8;
-      this.scarfTailL.rotation.x += (-0.65 - this.scarfTailL.rotation.x) * Math.min(1, 8 * dt);
-      this.scarfTailR.rotation.x += (-0.55 - this.scarfTailR.rotation.x) * Math.min(1, 8 * dt);
+      this.rig.leftLegPivot.rotation.x *= 1 - relax;
+      this.rig.rightLegPivot.rotation.x *= 1 - relax;
+      this.rig.leftArmPivot.rotation.x *= 1 - relax;
+      this.rig.rightArmPivot.rotation.x *= 1 - relax;
+      this.rig.bodyPivot.position.y += (0.44 - this.rig.bodyPivot.position.y) * relax;
+      for (let i = 0; i < this.rig.scarfSegments.length; i++) {
+        const seg = this.rig.scarfSegments[i];
+        seg.position.x *= 1 - relax;
+        seg.position.y += (-i * 0.06 - seg.position.y) * relax;
+      }
     }
 
-    // Dodge spin or forward velocity lean
+    // BodyPivot leans 10° (0.175 rad) into velocity or spins on dodge
     if (this.dodgeTimer > 0) {
-      this.visual.rotation.x += 18 * dt;
+      this.rig.bodyPivot.rotation.x += 18 * dt;
     } else {
-      const targetLean = this.grounded ? Math.min(0.14, speedXZ * 0.018) : 0;
-      this.visual.rotation.x += (targetLean - this.visual.rotation.x) * Math.min(1, 12 * dt);
+      const targetLean = this.grounded ? Math.min(0.175, speedXZ * 0.024) : 0;
+      this.rig.bodyPivot.rotation.x += (targetLean - this.rig.bodyPivot.rotation.x) * Math.min(1, 12 * dt);
     }
 
-    // Invulnerability blink
     this.visual.visible = this.invulnTimer <= 0 || Math.floor(this.invulnTimer * 18) % 2 === 0;
 
-    // Jump landing indicator (only visible while airborne; grounded uses PCFShadowMap)
     const heightAboveGround = Math.max(0, this.pos.y - this.groundY);
     const shadowScale = Math.max(0.42, 1 - heightAboveGround * 0.11);
     this.shadow.position.set(this.pos.x, this.groundY + 0.03, this.pos.z);
     this.shadow.scale.setScalar(shadowScale);
-    this.shadow.visible = !this.grounded && heightAboveGround > 0.15 && heightAboveGround < 7;
+    this.shadow.visible = heightAboveGround < 7;
   }
 }

@@ -5,11 +5,10 @@ import {
   VolumeX,
   Smartphone,
   Sparkles,
-  UserCog,
   Trash2,
 } from 'lucide-react';
-import { useGameStore } from '../store/useGameStore';
-import type { TouchControlMode } from '../store/journeyDb';
+import { useGameStore } from '../state/useGameStore';
+import type { TouchControlMode } from '../state/journeyDb';
 
 export function SettingsPage() {
   const profile = useGameStore((s) => s.profile);
@@ -96,21 +95,6 @@ export function SettingsPage() {
               onClick={() => void updateProfile({ highQuality: !profile.highQuality })}
             >
               {profile.highQuality ? 'Crisp (Up to 2x)' : 'Performance (1x)'}
-            </button>
-          </div>
-
-          {/* Edit Hero */}
-          <div className="setting-row">
-            <div>
-              <div className="setting-title">Awakened Hero</div>
-              <div className="setting-desc">Customize name, cloak, tunic, and resonance glow</div>
-            </div>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setScreen('character-setup')}
-            >
-              <UserCog size={15} /> Edit Character
             </button>
           </div>
 

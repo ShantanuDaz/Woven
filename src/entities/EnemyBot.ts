@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { createAdditiveHalo, createBlobShadow } from '../engine/SceneManager';
-import { PALETTE } from '../engine/Palette';
-import { distSqXZ } from '../engine/Physics';
-import type { EnemySpawnDef } from '../engine/types';
+import { createAdditiveHalo, createBlobShadow } from '../core/Engine';
+import { PALETTE } from '../core/Palette';
+import { distSqXZ } from '../core/Physics';
+import { GeometryCache } from '../graphics/GeometryCache';
 
 export class EnemyBot {
   public readonly id: string;
@@ -24,82 +24,109 @@ export class EnemyBot {
   private hp = 2;
 
   private readonly eyeMat: THREE.MeshStandardMaterial;
+  private readonly gyroRing: THREE.Mesh;
   private readonly halo: THREE.Mesh;
   private readonly bodyMesh: THREE.Group;
 
-  constructor(def: EnemySpawnDef) {
-    this.id = def.id;
-    this.x = def.x;
-    this.y = def.y;
-    this.z = def.z;
-    this.originX = def.x;
-    this.originZ = def.z;
-    this.patrolRadius = def.patrolRadius;
+  constructor(id: string, x: number, y: number, z: number, patrolRadius: number) {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.originX = x;
+    this.originZ = z;
+    this.patrolRadius = patrolRadius;
 
     this.bodyMesh = new THREE.Group();
-    const shellMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.STONE_SLATE,
-      roughness: 0.78,
-      metalness: 0.05,
-      flatShading: false,
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.WARM_BRASS,
+      roughness: 0.45,
+      metalness: 0.45,
     });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.STATIC_VIOLET,
-      roughness: 0.65,
-      metalness: 0.05,
-      flatShading: false,
+    const chassisMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.STONE_MID,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.DARK_SLATE,
+      roughness: 0.4,
+      metalness: 0.0,
     });
     this.eyeMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.STATIC_EYE,
-      emissive: PALETTE.STATIC_EYE,
-      emissiveIntensity: 1.9,
-      roughness: 0.2,
+      color: PALETTE.ALERT_CRIMSON,
+      emissive: PALETTE.ALERT_CRIMSON,
+      emissiveIntensity: 1.75,
+      roughness: 0.25,
     });
 
-    // Compound silhouette: chassis + collar ring + rounded visor + antenna fin
-    const chassis = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), shellMat);
-    chassis.position.y = 0.85;
+    // Clean rounded-cuboid Sentry Bot chassis
+    const chassisGeo = GeometryCache.getOrCreate(
+      'bot:chassis',
+      () => new RoundedBoxGeometry(0.68, 0.52, 0.62, 2, 0.12)
+    );
+    const chassis = new THREE.Mesh(chassisGeo, chassisMat);
+    chassis.position.y = 0.66;
     chassis.castShadow = chassis.receiveShadow = true;
     this.bodyMesh.add(chassis);
 
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.06, 8, 16), trimMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.72;
-    collar.castShadow = true;
-    this.bodyMesh.add(collar);
+    // 4 simple articulated capsule legs
+    const legGeo = GeometryCache.getOrCreate(
+      'bot:leg',
+      () => new THREE.CapsuleGeometry(0.055, 0.24, 6, 10)
+    );
+    const legOffsets: Array<[number, number, number]> = [
+      [-0.28, 0.22, 0.32],
+      [0.28, 0.22, -0.32],
+      [-0.28, -0.22, 0.32],
+      [0.28, -0.22, -0.32],
+    ];
+    for (const [lx, lz, tilt] of legOffsets) {
+      const leg = new THREE.Mesh(legGeo, brassMat);
+      leg.position.set(lx, 0.28, lz);
+      leg.rotation.z = tilt;
+      leg.castShadow = true;
+      this.bodyMesh.add(leg);
+    }
 
-    const visor = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.18, 0.24, 2, 0.06), this.eyeMat);
-    visor.position.set(0, 0.9, 0.36);
-    this.bodyMesh.add(visor);
+    // Top antenna ring
+    const ringGeo = GeometryCache.getOrCreate(
+      'bot:gyro-ring',
+      () => new THREE.TorusGeometry(0.22, 0.04, 8, 16)
+    );
+    this.gyroRing = new THREE.Mesh(ringGeo, brassMat);
+    this.gyroRing.rotation.x = Math.PI / 2;
+    this.gyroRing.position.y = 1.02;
+    this.gyroRing.castShadow = true;
+    this.bodyMesh.add(this.gyroRing);
 
-    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 6), trimMat);
-    fin.position.set(0, 1.38, -0.08);
-    fin.rotation.x = -0.25;
-    fin.castShadow = true;
-    this.bodyMesh.add(fin);
+    // Expressive screen face + single glowing eye
+    const screenGeo = GeometryCache.getOrCreate(
+      'bot:screen',
+      () => new RoundedBoxGeometry(0.48, 0.26, 0.08, 2, 0.04)
+    );
+    const screen = new THREE.Mesh(screenGeo, screenMat);
+    screen.position.set(0, 0.68, 0.3);
+    this.bodyMesh.add(screen);
 
-    // Twin angular stabilizer wings for instant drone silhouette readability
-    const wingGeo = new RoundedBoxGeometry(0.22, 0.42, 0.36, 2, 0.06);
-    const wingL = new THREE.Mesh(wingGeo, shellMat);
-    wingL.position.set(-0.56, 0.92, -0.05);
-    wingL.rotation.z = 0.25;
-    wingL.castShadow = true;
-    const wingR = new THREE.Mesh(wingGeo, shellMat);
-    wingR.position.set(0.56, 0.92, -0.05);
-    wingR.rotation.z = -0.25;
-    wingR.castShadow = true;
-    this.bodyMesh.add(wingL, wingR);
+    const eyeGeo = GeometryCache.getOrCreate(
+      'bot:eye',
+      () => new THREE.SphereGeometry(0.085, 12, 10)
+    );
+    const eye = new THREE.Mesh(eyeGeo, this.eyeMat);
+    eye.scale.set(1.0, 1.0, 0.55);
+    eye.position.set(0, 0.68, 0.34);
+    this.bodyMesh.add(eye);
 
-    this.halo = createAdditiveHalo(PALETTE.STATIC_EYE, 0.38, 0.28);
-    this.halo.position.copy(visor.position);
+    this.halo = createAdditiveHalo(PALETTE.ALERT_CRIMSON, 0.28, 0.24);
+    this.halo.position.copy(eye.position);
     this.bodyMesh.add(this.halo);
 
     this.group.add(this.bodyMesh);
     this.group.position.set(this.x, this.y, this.z);
 
-    this.shadow = createBlobShadow(0.6, 0.22);
+    this.shadow = createBlobShadow(0.55, 0.28);
     this.shadow.position.set(this.x, this.y + 0.03, this.z);
-    this.shadow.visible = false;
   }
 
   public hitBySever(): boolean {
@@ -107,11 +134,10 @@ export class EnemyBot {
     this.hp -= 1;
     if (this.hp <= 0) {
       this.calmed = true;
-      // Non-lethal shutdown: shifts to peaceful dormant cyan sleep mode
-      this.eyeMat.color.setHex(PALETTE.HERO1_ACCENT);
-      this.eyeMat.emissive.setHex(PALETTE.HERO1_CORE);
-      this.eyeMat.emissiveIntensity = 0.7;
-      (this.halo.material as THREE.MeshBasicMaterial).color.setHex(PALETTE.HERO1_ACCENT);
+      this.eyeMat.color.setHex(PALETTE.CALM_TEAL);
+      this.eyeMat.emissive.setHex(PALETTE.CALM_TEAL);
+      this.eyeMat.emissiveIntensity = 0.9;
+      (this.halo.material as THREE.MeshBasicMaterial).color.setHex(PALETTE.CALM_TEAL);
       return true;
     }
     return false;
@@ -124,10 +150,12 @@ export class EnemyBot {
     onFire: (x: number, y: number, z: number, dirX: number, dirZ: number) => void
   ): void {
     if (this.calmed) {
-      this.bodyMesh.position.y += (-0.32 - this.bodyMesh.position.y) * Math.min(1, 5 * dt);
-      this.bodyMesh.rotation.x += (0.25 - this.bodyMesh.rotation.x) * Math.min(1, 5 * dt);
+      this.bodyMesh.position.y += (-0.16 - this.bodyMesh.position.y) * Math.min(1, 5 * dt);
+      this.gyroRing.position.y += (0.94 - this.gyroRing.position.y) * Math.min(1, 5 * dt);
       return;
     }
+
+    this.gyroRing.rotation.z += 2.2 * dt;
 
     const dSq = distSqXZ(this.x, this.z, heroX, heroZ);
     if (dSq < 12 * 12) {
@@ -139,7 +167,7 @@ export class EnemyBot {
       this.fireTimer -= dt;
       if (this.fireTimer <= 0) {
         this.fireTimer = 1.9;
-        onFire(this.x, this.y + 0.85, this.z, dx / dist, dz / dist);
+        onFire(this.x, this.y + 0.7, this.z, dx / dist, dz / dist);
       }
     } else {
       this.angle += dt * 0.85;
@@ -152,7 +180,7 @@ export class EnemyBot {
       this.group.rotation.y = Math.atan2(dx, dz);
     }
 
-    this.bodyMesh.position.y = Math.sin(this.angle * 3) * 0.1;
+    this.bodyMesh.position.y = Math.sin(this.angle * 3) * 0.06;
     this.group.position.set(this.x, this.y, this.z);
     this.shadow.position.set(this.x, this.y + 0.03, this.z);
   }

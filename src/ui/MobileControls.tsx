@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ArrowUp, Sparkles, Wind, BookOpen } from 'lucide-react';
-import type { InputManager } from '../engine/InputManager';
-import { useGameStore } from '../store/useGameStore';
+import type { InputManager } from '../core/InputManager';
+import { useGameStore } from '../state/useGameStore';
 
 interface MobileControlsProps {
   inputManager: InputManager | null;

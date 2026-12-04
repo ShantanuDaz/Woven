@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { createAdditiveHalo, createBlobShadow } from '../engine/SceneManager';
-import { PALETTE } from '../engine/Palette';
-import type { WildlifeSpawnDef } from '../engine/types';
+import { createAdditiveHalo, createBlobShadow } from '../core/Engine';
+import { PALETTE } from '../core/Palette';
+import { GeometryCache } from '../graphics/GeometryCache';
 
 export class Wildlife {
   public readonly id: string;
@@ -19,75 +19,126 @@ export class Wildlife {
   private readonly originZ: number;
   private readonly collar: THREE.Mesh;
   private readonly collarHalo: THREE.Mesh;
+  private readonly legs: THREE.Mesh[] = [];
   private hopPhase = Math.random() * Math.PI * 2;
   private wanderAngle = Math.random() * Math.PI * 2;
 
-  constructor(def: WildlifeSpawnDef) {
-    this.id = def.id;
-    this.x = def.x;
-    this.y = def.y;
-    this.z = def.z;
-    this.originX = def.x;
-    this.originZ = def.z;
+  constructor(id: string, kind: 'fox' | 'deer', x: number, y: number, z: number) {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.originX = x;
+    this.originZ = z;
 
-    const furColor = def.kind === 'fox' ? PALETTE.TERRACOTTA : PALETTE.WOOD_WARM;
+    const furColor = kind === 'fox' ? 0xd9783b : 0xd4a373;
     const furMat = new THREE.MeshStandardMaterial({
       color: furColor,
-      roughness: 0.78,
-      metalness: 0.05,
+      roughness: 0.85,
+      metalness: 0.0,
       flatShading: false,
     });
     const creamMat = new THREE.MeshStandardMaterial({
       color: PALETTE.STONE_SUNLIT,
-      roughness: 0.78,
-      metalness: 0.05,
-      flatShading: false,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.DARK_SLATE,
+      roughness: 0.45,
     });
 
-    const body = new THREE.Mesh(new RoundedBoxGeometry(0.45, 0.36, 0.65, 2, 0.06), furMat);
-    body.position.y = 0.32;
+    const bodyGeo = GeometryCache.getOrCreate(
+      'wildlife:body',
+      () => new RoundedBoxGeometry(0.44, 0.34, 0.62, 2, 0.09)
+    );
+    const body = new THREE.Mesh(bodyGeo, furMat);
+    body.position.y = 0.36;
     body.castShadow = body.receiveShadow = true;
     this.group.add(body);
 
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), furMat);
-    head.position.set(0, 0.54, 0.32);
+    // 4 capsule legs
+    const legGeo = GeometryCache.getOrCreate(
+      'wildlife:leg',
+      () => new THREE.CapsuleGeometry(0.045, 0.18, 6, 10)
+    );
+    const legOffsets: Array<[number, number]> = [
+      [-0.14, 0.2],
+      [0.14, 0.2],
+      [-0.14, -0.2],
+      [0.14, -0.2],
+    ];
+    for (const [lx, lz] of legOffsets) {
+      const leg = new THREE.Mesh(legGeo, furMat);
+      leg.position.set(lx, 0.15, lz);
+      leg.castShadow = true;
+      this.group.add(leg);
+      this.legs.push(leg);
+    }
+
+    // Soft rounded-cuboid head
+    const headGeo = GeometryCache.getOrCreate(
+      'wildlife:head',
+      () => new RoundedBoxGeometry(0.34, 0.3, 0.34, 2, 0.09)
+    );
+    const head = new THREE.Mesh(headGeo, furMat);
+    head.position.set(0, 0.56, 0.3);
     head.castShadow = true;
     this.group.add(head);
 
-    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 6), creamMat);
-    earL.position.set(-0.11, 0.75, 0.3);
-    this.group.add(earL);
+    const eyeGeo = GeometryCache.getOrCreate(
+      'wildlife:eye',
+      () => new THREE.SphereGeometry(0.025, 8, 8)
+    );
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(side * 0.085, 0.58, 0.47);
+      this.group.add(eye);
+    }
 
-    const earR = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 6), creamMat);
-    earR.position.set(0.11, 0.75, 0.3);
-    this.group.add(earR);
+    const earGeo = GeometryCache.getOrCreate(
+      'wildlife:ear-cone',
+      () => new THREE.ConeGeometry(0.07, 0.17, 14)
+    );
+    const earL = new THREE.Mesh(earGeo, creamMat);
+    earL.position.set(-0.1, 0.78, 0.28);
+    const earR = new THREE.Mesh(earGeo, creamMat);
+    earR.position.set(0.1, 0.78, 0.28);
+    this.group.add(earL, earR);
 
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 8), furMat);
-    tail.position.set(0, 0.42, -0.45);
+    const tailGeo = GeometryCache.getOrCreate(
+      'wildlife:tail-cone',
+      () => new THREE.ConeGeometry(0.12, 0.36, 14)
+    );
+    const tail = new THREE.Mesh(tailGeo, furMat);
+    tail.position.set(0, 0.44, -0.42);
     tail.rotation.x = -0.9;
     tail.castShadow = true;
     this.group.add(tail);
 
-    // Corrupted Static Violet Collar (selective bloom > 1.5)
+    // Rotating violet static collar (#9333EA)
+    const collarGeo = GeometryCache.getOrCreate(
+      'wildlife:collar',
+      () => new THREE.TorusGeometry(0.22, 0.04, 8, 18)
+    );
     const collarMat = new THREE.MeshStandardMaterial({
-      color: PALETTE.STATIC_VIOLET,
-      emissive: PALETTE.STATIC_VIOLET,
-      emissiveIntensity: 1.85,
+      color: PALETTE.CORRUPTION_VIOLET,
+      emissive: PALETTE.CORRUPTION_VIOLET,
+      emissiveIntensity: 1.8,
       roughness: 0.25,
     });
-    this.collar = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 16), collarMat);
-    this.collar.position.set(0, 0.48, 0.22);
+    this.collar = new THREE.Mesh(collarGeo, collarMat);
+    this.collar.position.set(0, 0.52, 0.22);
     this.collar.rotation.x = Math.PI / 3;
     this.group.add(this.collar);
 
-    this.collarHalo = createAdditiveHalo(PALETTE.STATIC_VIOLET, 0.32, 0.32);
+    this.collarHalo = createAdditiveHalo(PALETTE.CORRUPTION_VIOLET, 0.3, 0.3);
     this.collarHalo.position.copy(this.collar.position);
     this.group.add(this.collarHalo);
 
     this.group.position.set(this.x, this.y, this.z);
-    this.shadow = createBlobShadow(0.45, 0.22);
+    this.shadow = createBlobShadow(0.45, 0.24);
     this.shadow.position.set(this.x, this.y + 0.03, this.z);
-    this.shadow.visible = false;
   }
 
   public hitBySever(): boolean {
@@ -102,6 +153,7 @@ export class Wildlife {
     this.hopPhase += dt * (this.freed ? 7 : 3);
 
     if (!this.freed) {
+      this.collar.rotation.z += 2.2 * dt;
       this.group.rotation.y += Math.sin(this.hopPhase) * 0.02;
       this.collarHalo.scale.setScalar(1 + Math.sin(this.hopPhase * 2) * 0.15);
       return;
@@ -114,6 +166,11 @@ export class Wildlife {
     const dz = tz - this.z;
     this.x += dx * Math.min(1, 1.8 * dt);
     this.z += dz * Math.min(1, 1.8 * dt);
+
+    const swing = Math.sin(this.hopPhase * 1.4) * 0.45;
+    for (let i = 0; i < this.legs.length; i++) {
+      this.legs[i].rotation.x = i % 2 === 0 ? swing : -swing;
+    }
 
     const hopY = Math.abs(Math.sin(this.hopPhase)) * 0.28;
     this.group.position.set(this.x, this.y + hopY, this.z);
